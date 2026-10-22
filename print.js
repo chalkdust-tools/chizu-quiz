@@ -35,7 +35,11 @@ function stripCitySuffix(name) {
 // 答えが文章にそのまま出てしまうため、そうした項目は対象からはずす。
 // 完全一致だけでなく、首都名が国名をそのまま含む場合（メキシコ→メキシコシティ等）も対象。
 function isNameCapitalObvious(item) {
-  return stripAreaSuffix(item.name) === stripCitySuffix(item.capital) || item.capital.includes(item.name);
+  return (
+    stripAreaSuffix(item.name) === stripCitySuffix(item.capital) ||
+    item.capital.includes(item.name) ||
+    item.name.includes(item.capital)
+  );
 }
 // 候補が1つもなくなっても、答えが露骨になる項目まで戻して無理に使わない
 function nonObviousItems(pool) {

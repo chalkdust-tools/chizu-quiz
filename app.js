@@ -49,8 +49,11 @@ function isJpCapitalObvious(pref) {
 }
 function isWorldCapitalObvious(country) {
   // 完全一致（シンガポールなど）に加えて、首都名が国名をそのまま含む場合
-  // （メキシコ→メキシコシティ など）も答えが推測できてしまうため対象にする
-  return country.name === country.capital || country.capital.includes(country.name);
+  // （メキシコ→メキシコシティ など）や、国名が首都名で始まる場合
+  // （アルジェリア→アルジェ など）も答えが推測できてしまうため対象にする
+  return (
+    country.name === country.capital || country.capital.includes(country.name) || country.name.includes(country.capital)
+  );
 }
 // 候補が1つもなくなっても、答えが露骨になる項目まで戻して無理に使わない
 // （呼び出し側は、空配列が返ってきたらそのテンプレートをスキップする）
@@ -918,8 +921,28 @@ function tagQuestion(q, tpl) {
 // カテゴリをまず均等に抽選してから、そのカテゴリの中でテンプレートを選ぶ。
 // （テンプレート数がカテゴリごとに違うので、先にテンプレートを抽選すると
 // 　テンプレートが多いカテゴリばかり出やすくなってしまうため）
+// このクイズ中にすでに出題した県・国（まちがえて再出題した分も含む）。
+// history から毎回数え直すので、「1問戻る」でも自然に取り消される。
+function sessionUsedKeys() {
+  const items = new Set();
+  const itemsWithFact = new Set();
+  for (const h of state.history) {
+    if (!h.itemIds) continue;
+    for (const id of h.itemIds) {
+      items.add(h.kind + ":" + id);
+      itemsWithFact.add(h.kind + ":" + id + ":" + h.factKind);
+    }
+  }
+  return { items, itemsWithFact };
+}
+
 function generateFreshRandom() {
-  for (let attempt = 0; attempt < 30; attempt++) {
+  const used = sessionUsedKeys();
+  // 前半は「まだ出していない県・国」だけで探し、尽きてきたら
+  // 「同じ県・国でも別の聞き方なら可」→「直近5項目さえ避ければ可」と段階的にゆるめる
+  // （出題範囲が狭くても、エンドレスでも、問題が作れなくならないようにする）
+  for (let attempt = 0; attempt < 90; attempt++) {
+    const tier = attempt < 60 ? 0 : attempt < 75 ? 1 : 2;
     const level = pickLevel();
 
     let catCandidates = state.categories;
@@ -939,7 +962,11 @@ function generateFreshRandom() {
     if (tpl.name === state.recentGenNames[state.recentGenNames.length - 1]) continue;
     const q = tpl.fn();
     if (!q) continue;
-    if (q.itemIds && q.itemIds.some((id) => state.recentItemIds.includes(id))) continue;
+    if (q.itemIds) {
+      if (q.itemIds.some((id) => state.recentItemIds.includes(id))) continue;
+      if (tier === 0 && q.itemIds.some((id) => used.items.has(tpl.kind + ":" + id))) continue;
+      if (tier === 1 && q.itemIds.some((id) => used.itemsWithFact.has(tpl.kind + ":" + id + ":" + tpl.factKind))) continue;
+    }
     return tagQuestion(q, tpl);
   }
   // 何度試してもダメだったら、条件をゆるめて、作れるテンプレートが見つかるまで順に試す

@@ -65,7 +65,14 @@ function warmupName(kindDef, it) {
 }
 
 // 4〜6個くらいに絞って、聞いたことがあるか○をつけてもらう名前を選ぶ
-function pickWarmupNames(kindDef, items) {
+// 県・国を自分で選んだとき（isCustomArea）は、選んだ名前をそのまま出すと白地図の答えに
+// なってしまうため、選んでいない県・国の中から出す。
+function pickWarmupNames(kindDef, items, isCustomArea) {
+  if (isCustomArea) {
+    const chosen = new Set(items.map((it) => it.id));
+    const others = kindDef.pool.filter((it) => !chosen.has(it.id));
+    if (others.length) return sampleN(others, Math.min(5, others.length)).map((it) => warmupName(kindDef, it));
+  }
   const source = items.length > 6 ? sampleN(items, 5) : items;
   return source.map((it) => warmupName(kindDef, it));
 }
@@ -337,21 +344,149 @@ function pickPrintViewBox(kindDef, svg, items, coveredRegions, forceFullView) {
 // 白地図の上に、答えの書き込み欄と対応する番号（1,2,3…）を表示する
 // 位置の計算は「文書に挿入済み」の root から行う（クローン直後の svg では
 // getBBox() がまだ正しい値を返さないため）
+// 小さい国が集まっている地域（ヨーロッパ・中米など）で番号どうしが重なって
+// 読めなくならないよう、近すぎる番号は少しずつ押し広げて離す。
+// 国の中心から大きく離れた番号には、どの国の番号か分かるように細い線と点を付ける。
+function spreadMapLabels(pts, minDist, bounds) {
+  for (let iter = 0; iter < 400; iter++) {
+    let moved = false;
+    for (let i = 0; i < pts.length; i++) {
+      for (let j = i + 1; j < pts.length; j++) {
+        let dx = pts[j].x - pts[i].x;
+        let dy = pts[j].y - pts[i].y;
+        let d = Math.hypot(dx, dy);
+        if (d >= minDist) continue;
+        moved = true;
+        if (d < 1e-6) {
+          const angle = (j - i) * 2.4; // まったく同じ位置のときは、番号ごとに別の向きへ逃がす
+          dx = Math.cos(angle);
+          dy = Math.sin(angle);
+          d = 1;
+        }
+        const push = (minDist - d) / 2 + 0.01;
+        const ux = dx / d;
+        const uy = dy / d;
+        pts[i].x -= ux * push;
+        pts[i].y -= uy * push;
+        pts[j].x += ux * push;
+        pts[j].y += uy * push;
+      }
+    }
+    pts.forEach((p) => {
+      p.x = Math.min(bounds.maxX, Math.max(bounds.minX, p.x));
+      p.y = Math.min(bounds.maxY, Math.max(bounds.minY, p.y));
+    });
+    if (!moved) break;
+  }
+}
+
+// 番号を置く基準の位置を、その国・県の「陸地の中で、ふちから一番遠い点」にする。
+// （外接する四角の中心だと、島が遠くにある国（ポルトガルなど）では海の上に、
+// 　細長く曲がった国（ノルウェーなど）では隣の国の上に番号が乗ってしまうため）
+// 地図の座標で計算するので、表示範囲（viewBox）が変わっても同じ結果を使い回せる。
+const labelAnchorCache = new Map();
+
+function findLabelAnchor(el, id) {
+  if (labelAnchorCache.has(id)) return labelAnchorCache.get(id);
+  const b = el.getBBox();
+  const center = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  let anchor = center;
+  try {
+    const N = 48;
+    const step = Math.max(b.width, b.height) / N;
+    const cols = Math.ceil(b.width / step) + 1;
+    const rows = Math.ceil(b.height / step) + 1;
+    const depth = [];
+    for (let r = 0; r < rows; r++) {
+      depth.push([]);
+      for (let c = 0; c < cols; c++) {
+        const inside = el.isPointInFill(new DOMPoint(b.x + c * step, b.y + r * step));
+        depth[r].push(inside ? Infinity : 0);
+      }
+    }
+    // 「一番近い陸地の外」までの距離を、上下左右への2回の走査で求める
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (depth[r][c] === 0) continue;
+        const up = r > 0 ? depth[r - 1][c] : 0;
+        const left = c > 0 ? depth[r][c - 1] : 0;
+        depth[r][c] = Math.min(depth[r][c], up + 1, left + 1);
+      }
+    }
+    let best = 0;
+    let bestDist = Infinity;
+    for (let r = rows - 1; r >= 0; r--) {
+      for (let c = cols - 1; c >= 0; c--) {
+        if (depth[r][c] === 0) continue;
+        const down = r < rows - 1 ? depth[r + 1][c] : 0;
+        const right = c < cols - 1 ? depth[r][c + 1] : 0;
+        depth[r][c] = Math.min(depth[r][c], down + 1, right + 1);
+        const x = b.x + c * step;
+        const y = b.y + r * step;
+        const dist = Math.hypot(x - center.x, y - center.y);
+        if (depth[r][c] > best || (depth[r][c] === best && dist < bestDist)) {
+          best = depth[r][c];
+          bestDist = dist;
+          anchor = { x, y };
+        }
+      }
+    }
+  } catch (e) {
+    // isPointInFill が使えない環境では、これまでどおり四角の中心を使う
+  }
+  labelAnchorCache.set(id, anchor);
+  return anchor;
+}
+
 function addMapNumbers(root, targetSvg, items, viewBox) {
+  const SVG_NS = "http://www.w3.org/2000/svg";
   const size = Math.max(viewBox[2], viewBox[3]);
-  const fontSize = size * 0.045;
+  // 番号の大きさは、小国が集まる地域（東南アジアのインドシナ半島など）でも
+  // 数字どうしの間に余白ができるよう、やや小さめにしている
+  const fontSize = size * 0.036;
+  const pts = [];
   items.forEach((it, i) => {
     const el = root.querySelector('[id="' + it.id + '"]');
     if (!el) return;
-    const b = el.getBBox();
-    const cx = b.x + b.width / 2;
-    const cy = b.y + b.height / 2;
-    const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
-    text.setAttribute("x", cx);
-    text.setAttribute("y", cy);
+    const { x: cx, y: cy } = findLabelAnchor(el, it.id);
+    pts.push({ n: i + 1, cx, cy, x: cx, y: cy });
+  });
+
+  const margin = fontSize * 0.6;
+  spreadMapLabels(pts, fontSize * 1.6, {
+    minX: viewBox[0] + margin,
+    minY: viewBox[1] + margin,
+    maxX: viewBox[0] + viewBox[2] - margin,
+    maxY: viewBox[1] + viewBox[3] - margin,
+  });
+
+  // 線と点を先に描いて、番号の文字がその上に重なるようにする
+  pts.forEach((p) => {
+    if (Math.hypot(p.x - p.cx, p.y - p.cy) <= fontSize * 0.45) return;
+    const line = document.createElementNS(SVG_NS, "line");
+    line.setAttribute("x1", p.cx);
+    line.setAttribute("y1", p.cy);
+    line.setAttribute("x2", p.x);
+    line.setAttribute("y2", p.y);
+    line.setAttribute("stroke", "#111827");
+    line.setAttribute("stroke-width", fontSize * 0.07);
+    line.setAttribute("class", "map-leader");
+    targetSvg.appendChild(line);
+    const dot = document.createElementNS(SVG_NS, "circle");
+    dot.setAttribute("cx", p.cx);
+    dot.setAttribute("cy", p.cy);
+    dot.setAttribute("r", fontSize * 0.12);
+    dot.setAttribute("fill", "#111827");
+    dot.setAttribute("class", "map-leader");
+    targetSvg.appendChild(dot);
+  });
+  pts.forEach((p) => {
+    const text = document.createElementNS(SVG_NS, "text");
+    text.setAttribute("x", p.x);
+    text.setAttribute("y", p.y);
     text.setAttribute("class", "map-number");
     text.setAttribute("font-size", fontSize);
-    text.textContent = String(i + 1);
+    text.textContent = String(p.n);
     targetSvg.appendChild(text);
   });
 }
@@ -423,7 +558,7 @@ function buildWorksheet(kindKey, items, forceFullView) {
       ? kindDef.fullViewKey
       : isFullRegionUnion(kindDef, items, coveredRegions)
       ? coveredRegions.join("・")
-      : items.map((it) => it.name).join("・");
+      : `選んだ${kindDef.itemWord}`; // 県・国名を並べると、白地図の答えが問題文に出てしまうため
 
   const feature = buildFeatureSection(kindDef, items);
   const flagQuiz = buildFlagQuizSection(kindDef, items);
@@ -441,15 +576,17 @@ function renderWorksheet(sheet) {
 
   document.getElementById("sheet-title").textContent = `${areaName}　学習プリント`;
   document.getElementById("answer-title").textContent = `${areaName}　学習プリント（解答編）　なまえ（　　　　　　　　）`;
-  document.getElementById("sheet-goal").textContent =
-    kindDef.mapMode === "japan"
-      ? `【目標】${areaName}の地域構成・特徴を理解する`
-      : `【目標】${areaName}の国・地域の位置と特徴を理解する`;
+  const isCustomArea = areaName === `選んだ${kindDef.itemWord}`;
+  document.getElementById("sheet-goal").textContent = isCustomArea
+    ? `【目標】${areaName}の位置と特徴を理解する`
+    : kindDef.mapMode === "japan"
+    ? `【目標】${areaName}の地域構成・特徴を理解する`
+    : `【目標】${areaName}の国・地域の位置と特徴を理解する`;
 
   document.getElementById("sheet-warmup-area").textContent = areaName;
   const namesEl = document.getElementById("sheet-warmup-names");
   namesEl.innerHTML = "";
-  pickWarmupNames(kindDef, items).forEach((name) => {
+  pickWarmupNames(kindDef, items, isCustomArea).forEach((name) => {
     const span = document.createElement("span");
     span.className = "chip-box";
     span.textContent = name;

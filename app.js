@@ -1017,9 +1017,18 @@ function nextFreshQuestion() {
   return state.mode === "review" ? generateFreshReview() : generateFreshRandom();
 }
 
+// 同じ県・国（同じ知識）を、1回のクイズの中で再出題する回数の上限。
+// 再出題でもまちがえた場合は、それ以上くり返さず「まちがえた問題だけ復習」に回す
+// （同じ問題が何度も出て、重複に感じるのを防ぐ）。
+const MAX_REASKS_PER_ITEM = 1;
+
 function scheduleReask(q) {
   if (!q.itemIds || q.itemIds.length === 0) return;
   const itemId = q.itemIds[0];
+  const reaskedCount = state.history.filter(
+    (h) => h.isReask && h.kind === q.kind && h.factKind === q.factKind && h.itemIds && h.itemIds[0] === itemId
+  ).length;
+  if (reaskedCount >= MAX_REASKS_PER_ITEM) return;
   // 同じ県・国でも factKind が違えば別の知識として、それぞれ再出題を予約する
   state.pendingReasks = state.pendingReasks.filter((t) => !(t.itemId === itemId && t.kind === q.kind && t.factKind === q.factKind));
   state.pendingReasks.push({

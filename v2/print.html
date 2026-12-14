@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>自習プリント作成</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="print.css">
+<link rel="stylesheet" href="exam.css">
+</head>
+<body>
+
+<div id="app">
+
+  <!-- 選択画面 -->
+  <section id="screen-select" class="screen">
+    <h1>自習プリント作成</h1>
+    <p class="lead">出題範囲・出題形式・分量を選ぶと、その場で学習プリントができます。</p>
+    <p class="lead"><a href="index.html">← クイズアプリに戻る</a></p>
+
+    <div class="box">
+      <h2>出題形式と分量</h2>
+      <div class="format-grid">
+        <label class="format-item"><span><input type="radio" name="print-format" value="basic" checked>基礎確認型</span><small>白地図・国旗・特徴・○×（これまでのプリント）</small></label>
+        <label class="format-item"><span><input type="radio" name="print-format" value="exam">高校入試型</span><small>地図・表・グラフを読んで答える問題だけ</small></label>
+        <label class="format-item"><span><input type="radio" name="print-format" value="mix">基礎・入試混合型</span><small>これまでのプリントのあとに入試型を追加</small></label>
+      </div>
+      <label class="exam-count-row">入試型の問題数
+        <select id="exam-count">
+          <option value="4">4問（約15分）</option>
+          <option value="6" selected>6問（約20分）</option>
+          <option value="10">10問（約35分）</option>
+          <option value="15">15問（約50分）</option>
+        </select>
+      </label>
+      <p class="hint">※6問以上を選ぶと、最後に記述問題が1問入ります（混合型も同じ。入試型の問題数は選んだ数の半分になります）。「基礎確認型」では問題数の選択は使いません。下で選んだ地方・地域（または都道府県・国）の範囲から出題します。</p>
+    </div>
+
+    <div class="tabs">
+      <button id="tab-jp-btn" class="tab-btn active">日本地理</button>
+      <button id="tab-world-btn" class="tab-btn">世界地理</button>
+    </div>
+
+    <div id="tab-jp-panel" class="box">
+      <h2>地方を選ぶ</h2>
+      <p class="hint">地方は複数選べます（例：東北＋関東）。</p>
+      <button id="jp-region-all-btn" class="region-btn region-btn-all">日本全国（ランダム10）</button>
+      <p class="hint">※「日本全国」は、全47都道府県からランダムに10都道府県を選んでプリントを作ります。</p>
+      <div id="jp-region-buttons" class="region-grid"></div>
+      <button id="jp-region-generate-btn" class="course-btn">選んだ地方でプリントを作る</button>
+      <p id="jp-select-message" class="message"></p>
+
+      <details class="custom-box">
+        <summary>都道府県を自分で選ぶ（複数の地方をまたいでもOK）</summary>
+        <div id="jp-custom-list" class="custom-grid"></div>
+        <button id="jp-custom-btn" class="course-btn">この内容でプリントを作る</button>
+      </details>
+    </div>
+
+    <div id="tab-world-panel" class="box hidden">
+      <h2>地域を選ぶ</h2>
+      <p class="hint">地域は複数選べます（例：東アジア＋南アジア）。</p>
+      <button id="world-region-all-btn" class="region-btn region-btn-all">世界全体（ランダム10）</button>
+      <p class="hint">※「世界全体」は、全72か国からランダムに10か国を選んでプリントを作ります。</p>
+      <div id="world-region-buttons" class="region-grid"></div>
+      <button id="world-region-generate-btn" class="course-btn">選んだ地域でプリントを作る</button>
+      <p id="world-select-message" class="message"></p>
+
+      <details class="custom-box">
+        <summary>国を自分で選ぶ（複数の地域をまたいでもOK）</summary>
+        <div id="world-custom-list" class="custom-grid"></div>
+        <button id="world-custom-btn" class="course-btn">この内容でプリントを作る</button>
+      </details>
+    </div>
+  </section>
+
+  <!-- プリント画面 -->
+  <section id="screen-sheet" class="screen hidden">
+    <div class="sheet-toolbar no-print">
+      <button id="btn-back-select" class="course-btn secondary">← 選択に戻る</button>
+      <button id="btn-remake" class="course-btn secondary">🔄 作り直す</button>
+    </div>
+    <p id="sheet-exam-notice" class="message no-print"></p>
+    <div class="sheet-toolbar no-print">
+      <button id="btn-print-questions" class="course-btn">🖨 問題編を印刷</button>
+      <button id="btn-print-answers" class="course-btn">🖨 解答編を印刷</button>
+      <button id="btn-print" class="course-btn secondary">🖨 両方まとめて印刷</button>
+    </div>
+
+    <div id="sheet-paper">
+      <div id="sheet-question-part">
+        <h1 id="sheet-title">学習プリント</h1>
+        <p class="sheet-name-row">なまえ（　　　　　　　　）　　　日付（　　　　）</p>
+        <p id="sheet-goal" class="sheet-goal"></p>
+
+        <div id="basic-part">
+        <p class="sheet-warmup-title">★ まず知っていること（2分）</p>
+        <p class="sheet-warmup-hint">全部知らなくてもOK！</p>
+        <p class="sheet-warmup-q">① <span id="sheet-warmup-area"></span>について、近いものに○をつけよう</p>
+        <div class="sheet-warmup-choices">
+          <span class="chip-box">行ったことがある</span>
+          <span class="chip-box">名前や場所は知っている</span>
+          <span class="chip-box">ほとんど知らない</span>
+        </div>
+        <p class="sheet-warmup-q">② 聞いたことがあるものに○をつけよう</p>
+        <div id="sheet-warmup-names" class="sheet-warmup-choices"></div>
+
+        <p id="sheet-map-heading" class="sheet-section-title"></p>
+        <p id="sheet-map-instruction" class="sheet-instruction"></p>
+        <div id="sheet-map" class="sheet-map"></div>
+        <ol id="sheet-map-list" class="sheet-map-list"></ol>
+
+        <div id="sheet-flag-section">
+          <p id="sheet-flag-heading" class="sheet-section-title"></p>
+          <p id="sheet-flag-instruction" class="sheet-instruction"></p>
+          <div id="sheet-flags" class="sheet-flags"></div>
+        </div>
+
+        <p id="sheet-feature-heading" class="sheet-section-title"></p>
+        <div id="sheet-features" class="sheet-features"></div>
+        <p id="sheet-feature-instruction" class="sheet-instruction"></p>
+
+        <p id="sheet-tf-heading" class="sheet-section-title"></p>
+        <p class="sheet-instruction">【やること】〇か×を書く。×の場合は、正しい内容を考えてみよう。</p>
+        <div id="sheet-questions" class="sheet-questions"></div>
+        </div>
+
+        <div id="exam-part" class="hidden">
+          <p id="exam-heading" class="sheet-section-title"></p>
+          <p id="exam-instruction" class="sheet-instruction"></p>
+          <div id="exam-questions"></div>
+        </div>
+
+        <p id="sheet-reflect-heading" class="sheet-section-title"></p>
+        <p class="sheet-reflect">一番迷った問題（　　）</p>
+        <p class="sheet-reflect">迷った理由（一言でOK）：（　　　　　　　　　　　　　　　　　　　）</p>
+      </div>
+
+      <div id="sheet-answer-part">
+        <p id="answer-title" class="sheet-answer-title"></p>
+        <hr class="sheet-divider">
+
+        <div id="basic-answer-part">
+        <p class="sheet-section-title">■ 解答（自己採点用）</p>
+        <p id="answer-map" class="answer-line"></p>
+        <p id="answer-flags" class="answer-line"></p>
+        <p id="answer-features" class="answer-line"></p>
+        <div id="answer-questions" class="answer-questions"></div>
+        </div>
+
+        <div id="exam-answer-part" class="hidden">
+          <p id="exam-answer-heading" class="sheet-section-title"></p>
+          <div id="exam-answers"></div>
+          <p class="exam-sources" id="exam-sources"></p>
+        </div>
+
+        <p class="sheet-section-title">■ 評価チェックシート（○・△・×）</p>
+        <p id="sheet-map-criteria" class="sheet-instruction"></p>
+        <p id="sheet-flag-criteria" class="sheet-instruction"></p>
+        <p id="sheet-feature-criteria" class="sheet-instruction"></p>
+        <p id="sheet-tf-criteria" class="sheet-instruction"></p>
+        <p id="sheet-exam-criteria" class="sheet-instruction"></p>
+        <p id="sheet-reflect-criteria" class="sheet-instruction"></p>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script src="data/japan-data.js"></script>
+<script src="data/world-data.js"></script>
+<script src="data/features-data.js"></script>
+<script src="data/region-view-data.js"></script>
+<script src="data/japan-map.js"></script>
+<script src="data/world-map.js"></script>
+<script src="data/exam-data.js"></script>
+<script src="exam.js"></script>
+<script src="print.js"></script>
+</body>
+</html>

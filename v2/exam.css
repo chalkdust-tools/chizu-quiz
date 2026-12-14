@@ -1,0 +1,151 @@
+/* =========================================================
+   高校入試型問題の見た目（Ver.2で追加）
+   クイズ画面・自習プリントの両方で読み込みます。
+   白黒印刷でも読めるよう、色は灰色と黒を基本にしています。
+   ========================================================= */
+
+/* --- 出題形式の選択（ホーム画面・プリント作成画面） --- */
+.format-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.format-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 10px;
+  border: 2px solid #d1d5db;
+  border-radius: 10px;
+  background: #fff;
+  cursor: pointer;
+  font-weight: bold;
+}
+.format-item input { margin-right: 6px; }
+.format-item small { font-weight: normal; color: #4b5563; font-size: 0.8rem; line-height: 1.4; }
+.format-item:has(input:checked) { border-color: #2563eb; background: #eff6ff; }
+@media (max-width: 560px) {
+  .format-grid { grid-template-columns: 1fr; }
+}
+
+/* --- クイズ画面：入試型の問題 --- */
+.prompt.exam-prompt {
+  font-size: 1.05rem;
+  text-align: left;
+  line-height: 1.7;
+  padding: 14px 16px;
+}
+.exam-badge {
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: bold;
+  color: #1e3a8a;
+  background: #dbeafe;
+  border-radius: 6px;
+  padding: 1px 8px;
+  margin-bottom: 6px;
+}
+.quiz-material {
+  background: #fff;
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+}
+.choices.exam-choices { grid-template-columns: 1fr; }
+.choices.exam-choices .choice-btn { text-align: left; font-size: 1rem; padding: 12px 14px; line-height: 1.5; }
+.choices.exam-choices.letters { grid-template-columns: repeat(4, 1fr); }
+.choices.exam-choices.letters .choice-btn { text-align: center; font-size: 1.3rem; }
+.feedback-exp { margin-top: 6px; font-weight: normal; font-size: 0.95rem; line-height: 1.6; text-align: left; }
+
+/* --- 資料（表・カード・グラフ・地図） --- */
+.exam-material { width: 100%; }
+.exam-table {
+  border-collapse: collapse;
+  margin: 4px auto;
+  font-size: 0.95rem;
+  background: #fff;
+}
+.exam-table th, .exam-table td {
+  border: 1px solid #374151;
+  padding: 4px 10px;
+  text-align: right;
+}
+.exam-table tr:first-child th { background: #e5e7eb; text-align: center; }
+.exam-table th { text-align: left; white-space: nowrap; }
+.exam-table tr:first-child th { white-space: normal; }
+.exam-table tr:first-child th:first-child { white-space: nowrap; }
+.exam-cards { display: grid; gap: 6px; }
+.exam-card { border: 1.5px solid #374151; border-radius: 6px; padding: 6px 10px; background: #fff; }
+.exam-card b { margin-right: 10px; }
+.exam-chart { width: 100%; max-width: 420px; display: block; margin: 0 auto; height: auto; }
+.exam-chart .chart-title { font-size: 13px; font-weight: bold; fill: #111827; }
+.exam-chart .tick { font-size: 10px; fill: #111827; }
+.exam-chart .tick.big { font-size: 12px; }
+.exam-chart .unit { font-size: 10px; fill: #374151; }
+.exam-chart .grid { stroke: #d1d5db; stroke-width: 0.6; }
+.exam-chart .grid.zero { stroke: #6b7280; stroke-width: 0.9; }
+.exam-chart .frame { fill: none; stroke: #374151; stroke-width: 0.8; }
+.exam-chart .axis { stroke: #374151; stroke-width: 1; }
+.exam-chart .bar { fill: #9ca3af; stroke: #4b5563; stroke-width: 0.5; }
+.exam-chart .line { fill: none; stroke: #111827; stroke-width: 1.8; }
+.exam-chart .dot { fill: #111827; }
+.exam-map { width: auto; height: auto; max-width: 100%; max-height: 60vh; display: block; margin: 0 auto; background: #eaf2fb; border-radius: 8px; }
+.exam-map path { fill: #e5e7eb; stroke: #ffffff; stroke-width: 0.8; vector-effect: non-scaling-stroke; }
+.exam-map path.bg-country { fill: #eef1f4; }
+.exam-map path.exam-target { fill: #fcd34d; stroke: #111827; stroke-width: 1.2; }
+.exam-map .exam-map-letter {
+  fill: #111827;
+  stroke: #ffffff;
+  stroke-width: 0.25em;
+  paint-order: stroke;
+  font-weight: bold;
+  font-family: Arial, "Helvetica Neue", sans-serif;
+}
+.exam-note { margin: 8px 0 0; font-weight: bold; line-height: 1.6; }
+.exam-source { margin: 6px 0 0; font-size: 0.75rem; color: #4b5563; line-height: 1.4; }
+
+/* --- 自習プリント：入試型の問題 --- */
+.exam-sheet-q { margin: 10px 0 16px; break-inside: avoid; page-break-inside: avoid; }
+.exam-sheet-q .q-head { font-weight: bold; margin: 0 0 4px; line-height: 1.6; }
+.exam-sheet-q .q-head .q-num { display: inline-block; min-width: 2.2em; }
+.exam-sheet-q .exam-material { margin: 4px 0 6px; }
+.exam-sheet-q .exam-chart { max-width: 320px; }
+.exam-sheet-q .exam-map { width: auto; height: auto; max-width: 100%; max-height: 9cm; }
+.exam-sheet-choices { list-style: none; margin: 4px 0 0; padding: 0 0 0 1em; display: grid; grid-template-columns: 1fr; gap: 2px; }
+.exam-sheet-choices.cols2 { grid-template-columns: 1fr 1fr; }
+.exam-sheet-choices.cols4 { grid-template-columns: repeat(4, 1fr); }
+.exam-answer-box { margin: 4px 0 0 1em; }
+.exam-answer-table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
+.exam-answer-table th, .exam-answer-table td { border: 1px solid #6b7280; padding: 4px 8px; vertical-align: top; text-align: left; }
+.exam-answer-table th { background: #f3f4f6; white-space: nowrap; }
+.exam-sources { font-size: 0.8rem; color: #374151; line-height: 1.5; }
+.exam-short-note { font-size: 0.85rem; color: #374151; margin: 2px 0 8px; }
+
+@media print {
+  .exam-map { background: #fff; }
+  .exam-map path.exam-target { fill: #9ca3af; }
+  .exam-sheet-q .exam-map { max-height: 9cm; width: auto; height: auto; max-width: 100%; }
+  .exam-chart { max-width: 8cm; }
+  .exam-answer-table tr { break-inside: avoid; page-break-inside: avoid; }
+}
+.exam-count-row { display: block; margin: 12px 0 4px; font-weight: bold; }
+.exam-count-row select { margin-left: 8px; font-size: 1rem; padding: 4px 6px; }
+.exam-write-lines {
+  height: 3.6em;
+  margin: 6px 0 0 1em;
+  background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 1.75em, #9ca3af 1.75em, #9ca3af calc(1.75em + 1px));
+}
+#sheet-exam-notice { margin: 6px 0; }
+.exam-map .exam-leader { stroke: #111827; }
+.exam-map .exam-leader-dot { fill: #111827; }
+@media print {
+  html, body { background: #fff !important; }
+}
+/* スマートフォン：表を少し詰め、それでも入らないときは表だけ横にスクロールできるようにする */
+.exam-material-table { overflow-x: auto; }
+@media (max-width: 480px) {
+  .exam-table { font-size: 0.78rem; width: 100%; }
+  .exam-table th, .exam-table td { padding: 3px 5px; }
+  .exam-table tr:first-child th { word-break: keep-all; overflow-wrap: anywhere; }
+}

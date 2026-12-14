@@ -25,6 +25,14 @@
         <label class="format-item"><span><input type="radio" name="quiz-format" value="mix">基礎・入試混合型</span><small>基礎と入試型をおよそ半分ずつ</small></label>
       </div>
       <p id="format-note" class="hint"></p>
+
+      <h2 class="sub-h2">解答形式を選ぼう</h2>
+      <div class="format-grid">
+        <label class="format-item"><span><input type="radio" name="answer-mode" value="choice">選択問題のみ</span><small>選択肢から選ぶ問題だけ</small></label>
+        <label class="format-item"><span><input type="radio" name="answer-mode" value="term">用語記述のみ</span><small>地名や用語を自分で書く問題だけ</small></label>
+        <label class="format-item"><span><input type="radio" name="answer-mode" value="mixed" checked>選択＋用語記述（標準）</span><small>およそ3問に1問が用語記述</small></label>
+      </div>
+      <p id="answer-mode-note" class="hint"></p>
     </div>
 
     <div class="box">
@@ -78,7 +86,8 @@
     <footer class="credit">
       地図データ: <a href="https://github.com/VictorCazanave/svg-maps" target="_blank" rel="noopener">svg-maps</a>（Victor Cazanave, CC BY 4.0）／
       国旗データ: <a href="https://github.com/lipis/flag-icons" target="_blank" rel="noopener">flag-icons</a>（Panayiotis Lipiridis, MIT License）／
-      統計: 気象庁「平年値（1991〜2020年）」、総務省統計局『世界の統計2025』
+      統計: 気象庁「平年値（1991〜2020年）」、総務省統計局『世界の統計2025』<br>
+      <span class="app-version">Ver.2.1</span>
     </footer>
   </section>
 
@@ -99,6 +108,10 @@
     <div id="quiz-flag" class="flag-display hidden"></div>
     <div id="quiz-mapwrap" class="mapwrap hidden"></div>
     <div id="quiz-choices" class="choices"></div>
+    <form id="term-area" class="term-area hidden" autocomplete="off">
+      <input id="term-input" class="term-input" type="text" inputmode="text" placeholder="ここに答えを書く" aria-label="答え">
+      <button id="btn-term-submit" class="term-submit" type="submit">答える</button>
+    </form>
 
     <button id="btn-dontknow" class="btn-dontknow hidden">🤔 わからない</button>
     <div id="quiz-feedback" class="feedback hidden"></div>
@@ -138,7 +151,9 @@
 <script src="data/japan-map.js"></script>
 <script src="data/world-map.js"></script>
 <script src="data/exam-data.js"></script>
+<script src="data/term-data.js"></script>
 <script src="exam.js"></script>
+<script src="term.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -17,6 +17,7 @@
     <h1>自習プリント作成</h1>
     <p class="lead">出題範囲・出題形式・分量を選ぶと、その場で学習プリントができます。</p>
     <p class="lead"><a href="index.html">← クイズアプリに戻る</a></p>
+    <p class="credit no-print"><span class="app-version">Ver.2.1</span></p>
 
     <div class="box">
       <h2>出題形式と分量</h2>
@@ -24,6 +25,12 @@
         <label class="format-item"><span><input type="radio" name="print-format" value="basic" checked>基礎確認型</span><small>白地図・国旗・特徴・○×（これまでのプリント）</small></label>
         <label class="format-item"><span><input type="radio" name="print-format" value="exam">高校入試型</span><small>地図・表・グラフを読んで答える問題だけ</small></label>
         <label class="format-item"><span><input type="radio" name="print-format" value="mix">基礎・入試混合型</span><small>これまでのプリントのあとに入試型を追加</small></label>
+      </div>
+      <h2 class="sub-h2">解答形式</h2>
+      <div class="format-grid">
+        <label class="format-item"><span><input type="radio" name="print-answer" value="choice">選択問題のみ</span><small>これまでどおり（選択・○×）</small></label>
+        <label class="format-item"><span><input type="radio" name="print-answer" value="term">用語記述のみ</span><small>地名・用語を書く問題を中心に</small></label>
+        <label class="format-item"><span><input type="radio" name="print-answer" value="mixed" checked>選択＋用語記述（標準）</span><small>およそ3割を用語記述に</small></label>
       </div>
       <label class="exam-count-row">入試型の問題数
         <select id="exam-count">
@@ -116,13 +123,17 @@
           <div id="sheet-flags" class="sheet-flags"></div>
         </div>
 
+        <div id="basic-features-block">
         <p id="sheet-feature-heading" class="sheet-section-title"></p>
         <div id="sheet-features" class="sheet-features"></div>
         <p id="sheet-feature-instruction" class="sheet-instruction"></p>
 
+        </div>
+        <div id="basic-tf-block">
         <p id="sheet-tf-heading" class="sheet-section-title"></p>
         <p class="sheet-instruction">【やること】〇か×を書く。×の場合は、正しい内容を考えてみよう。</p>
         <div id="sheet-questions" class="sheet-questions"></div>
+        </div>
         </div>
 
         <div id="exam-part" class="hidden">
@@ -174,7 +185,9 @@
 <script src="data/japan-map.js"></script>
 <script src="data/world-map.js"></script>
 <script src="data/exam-data.js"></script>
+<script src="data/term-data.js"></script>
 <script src="exam.js"></script>
+<script src="term.js"></script>
 <script src="print.js"></script>
 </body>
 </html>

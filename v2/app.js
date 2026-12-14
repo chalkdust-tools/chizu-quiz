@@ -835,6 +835,10 @@ const state = {
   format: "basic",
   examScope: null,
   examPossible: [],
+  // r4：解答形式（choice=選択問題のみ / term=用語記述のみ / mixed=選択＋用語記述）
+  answerMode: "mixed",
+  termScope: null,
+  termPossible: [],
 };
 
 function historyCorrectCount() {
@@ -943,7 +947,53 @@ function sessionUsedKeys() {
 // ---------- Ver.2：出題形式による振り分け ----------
 // mix（混合型）は、それまでに出した基礎問題と入試型問題の数を比べて、
 // 少ない方を出す（同数ならランダム）。これで「およそ半分ずつ」になる。
+// ---------- r4：解答形式による振り分け ----------
+// 「選択＋用語記述」では、新しく出す問題のうち用語記述がおよそ30％になるようにする。
+const TERM_SHARE = 0.3;
 function generateFreshRandom() {
+  if (state.answerMode === "term") return generateFreshTerm();
+  if (state.answerMode === "mixed" && state.termPossible.length) {
+    const fresh = state.history.filter((h) => !h.isReask);
+    const termN = fresh.filter((h) => h.term).length;
+    const expected = TERM_SHARE * (fresh.length + 1);
+    const wantTerm = termN < expected - 0.5 ? true : termN > expected + 0.5 ? false : Math.random() < TERM_SHARE;
+    if (wantTerm) {
+      const t = generateFreshTerm();
+      if (t) return t;
+    }
+    const c = generateFreshChoice();
+    if (c) return c;
+    return generateFreshTerm();
+  }
+  return generateFreshChoice();
+}
+
+// 直近の問題で目に入った文字（選択肢・問題文・資料）。用語記述の答えがここに出ていたら、その問題は使わない
+function recentVisibleText(n) {
+  return state.history
+    .slice(-n)
+    .map((h) => visibleTextOf(h))
+    .join("\n");
+}
+
+function generateFreshTerm() {
+  if (!state.termScope || state.termPossible.length === 0) return null;
+  const used = new Set(state.history.filter((h) => h.term).map((h) => h.key));
+  const avoid = new Set();
+  state.history.slice(-4).forEach((h) => (h.subjects || []).forEach((x) => avoid.add(x)));
+  const counts = {};
+  state.history.forEach((h) => {
+    if (h.term) counts[h.patternId] = (counts[h.patternId] || 0) + 1;
+  });
+  const q = generateTermQuestion(state.termScope, state.format, state.termPossible, used, avoid, recentVisibleText(6), counts);
+  if (!q) return null;
+  q.genName = "term:" + q.patternId;
+  q.level = "term";
+  q.factKind = "term";
+  return q;
+}
+
+function generateFreshChoice() {
   if (state.format === "exam") return generateFreshExam();
   if (state.format === "mix") {
     const fresh = state.history.filter((h) => !h.isReask);
@@ -1163,6 +1213,31 @@ function getSelectedCategories() {
   return map.filter(([id]) => document.getElementById(id).checked).map(([, key]) => key);
 }
 
+function getSelectedAnswerMode() {
+  const el = document.querySelector('input[name="answer-mode"]:checked');
+  return el ? el.value : "mixed";
+}
+
+function updateAnswerModeNote() {
+  const note = document.getElementById("answer-mode-note");
+  if (!note) return;
+  const mode = getSelectedAnswerMode();
+  if (mode === "choice") {
+    note.textContent = "";
+    return;
+  }
+  const categories = getSelectedCategories();
+  const f = getSelectedFilters();
+  const pats = categories.length
+    ? termPossiblePatterns({ categories, jpRegions: f.jpRegions, worldRegions: f.worldRegions, jpItemIds: null, worldItemIds: null }, getSelectedFormat())
+    : [];
+  note.textContent = pats.length
+    ? "※用語記述では、答えを入力欄に書きます。ひらがな・漢字、全角・半角、「県」「市」のあるなしは、どちらでも正解になります。"
+    : mode === "term"
+    ? "※いまの出題範囲では、用語記述の問題を作れません。範囲を増やしてください。"
+    : "※いまの出題範囲では用語記述を作れないため、選択問題だけになります。";
+}
+
 function getSelectedFormat() {
   const el = document.querySelector('input[name="quiz-format"]:checked');
   return el ? el.value : "basic";
@@ -1233,6 +1308,9 @@ function startQuiz(course) {
     }
     state.mode = "review";
     state.format = "basic"; // 「まちがえた問題だけ復習」は基礎問題の記録を使う
+    state.answerMode = "choice";
+    state.termScope = null;
+    state.termPossible = [];
     state.examScope = null;
     state.examPossible = [];
     state.reviewQueue = shuffle(tickets);
@@ -1252,9 +1330,16 @@ function startQuiz(course) {
     state.categories = categories;
     state.filters = getSelectedFilters();
     state.format = getSelectedFormat();
+    state.answerMode = getSelectedAnswerMode();
     state.examScope = null;
     state.examPossible = [];
-    if (state.format !== "basic") {
+    state.termScope = { categories, jpRegions: state.filters.jpRegions, worldRegions: state.filters.worldRegions, jpItemIds: null, worldItemIds: null };
+    state.termPossible = state.answerMode === "choice" ? [] : termPossiblePatterns(state.termScope, state.format);
+    if (state.answerMode === "term" && state.termPossible.length === 0) {
+      showHomeMessage("選んだ出題範囲・出題形式では、用語記述の問題を作れません。出題範囲を増やすか、解答形式を変えてください。");
+      return;
+    }
+    if (state.format !== "basic" && state.answerMode !== "term") {
       state.examScope = {
         categories,
         jpRegions: state.filters.jpRegions,
@@ -1263,7 +1348,10 @@ function startQuiz(course) {
         worldItemIds: null,
       };
       state.examPossible = examPossiblePatterns(state.examScope);
-      if (state.examPossible.length === 0) {
+      // 選択＋用語記述で、入試型の選択問題は作れないが用語記述は作れる場合は、用語記述だけで進める
+      if (state.examPossible.length === 0 && state.answerMode === "mixed" && state.termPossible.length) {
+        state.answerMode = "term";
+      } else if (state.examPossible.length === 0) {
         // 勝手に別の範囲から出題せず、案内だけ出して始めない
         showHomeMessage(
           "選んだ出題範囲では、高校入試型の問題を作れません。出題範囲や地方・地域を増やすか、「基礎確認型」を選んでください。"
@@ -1310,8 +1398,8 @@ function displayQuestion(q) {
   promptEl.classList.toggle("exam-prompt", !!q.exam);
   if (q.exam) {
     const badge = document.createElement("div");
-    badge.className = "exam-badge";
-    badge.textContent = `入試型　${q.patternName}`;
+    badge.className = "exam-badge" + (q.term ? " term-badge" : "");
+    badge.textContent = q.term ? `用語記述　${q.sub}` : `入試型　${q.patternName}`;
     promptEl.appendChild(badge);
     const t = document.createElement("div");
     t.textContent = q.prompt;
@@ -1348,7 +1436,20 @@ function displayQuestion(q) {
   }
 
   const choicesBox = document.getElementById("quiz-choices");
-  if (q.mapClickable) {
+  const termArea = document.getElementById("term-area");
+  const termInput = document.getElementById("term-input");
+  termArea.classList.toggle("hidden", !q.term);
+  termInput.value = "";
+  termInput.disabled = false;
+  termInput.classList.remove("ok", "ng");
+  document.getElementById("btn-term-submit").disabled = false;
+  if (q.term) {
+    choicesBox.innerHTML = "";
+    choicesBox.classList.add("hidden");
+    state.currentPairs = null;
+    // スマートフォンでは、自動でキーボードが開くと資料が隠れるので、パソコンのときだけ入力欄にカーソルを置く
+    if (window.matchMedia && window.matchMedia("(pointer: fine)").matches) termInput.focus();
+  } else if (q.mapClickable) {
     choicesBox.innerHTML = "";
     choicesBox.classList.add("hidden");
     state.currentPairs = null;
@@ -1407,10 +1508,40 @@ function handleMapClick(pathEl) {
   finishAnswer(correct, false);
 }
 
+// 用語記述の答えを採点する（表記ゆれの扱いは term.js の normalizeAnswer）
+// 日本語入力（IME）で変換を確定するEnterで、採点まで進んでしまわないようにする
+// （Safariなどでは、確定のEnterでフォームが送信されることがある）
+let termComposing = false;
+let termCompositionEndAt = 0;
+function handleTermSubmit(ev) {
+  if (ev) ev.preventDefault();
+  if (termComposing || Date.now() - termCompositionEndAt < 120) return;
+  if (state.answered) return;
+  const q = state.currentQuestion;
+  if (!q || !q.term) return;
+  const input = document.getElementById("term-input");
+  const value = input.value.trim();
+  if (!value) {
+    input.focus();
+    return;
+  }
+  state.answered = true;
+  const correct = gradeTermAnswer(q, value);
+  q.userAnswer = value;
+  input.classList.add(correct ? "ok" : "ng");
+  input.disabled = true;
+  document.getElementById("btn-term-submit").disabled = true;
+  finishAnswer(correct, false);
+}
+
 function handleDontKnow() {
   if (state.answered) return;
   state.answered = true;
   const q = state.currentQuestion;
+  if (q.term) {
+    document.getElementById("term-input").disabled = true;
+    document.getElementById("btn-term-submit").disabled = true;
+  }
 
   if (q.mapClickable && state.currentMapSvg) {
     const target = state.currentMapSvg.querySelector('[id="' + q.targetId + '"]');
@@ -1472,6 +1603,21 @@ function finishAnswer(correct, isDontKnow) {
       fb.appendChild(line2);
     }
     fb.classList.add("ng");
+  }
+  // 用語記述：書いた答えと、正解にしている別の書き方を示す
+  if (q.term) {
+    if (!correct && q.userAnswer) {
+      const mine = document.createElement("div");
+      mine.className = "feedback-fact";
+      mine.textContent = `あなたの答え：${q.userAnswer}`;
+      fb.appendChild(mine);
+    }
+    if (q.altAnswers && q.altAnswers.length) {
+      const alt = document.createElement("div");
+      alt.className = "feedback-fact";
+      alt.textContent = `「${q.altAnswers.join("」「")}」と書いても正解です。`;
+      fb.appendChild(alt);
+    }
   }
   // 入試型は、正解・不正解どちらでも「なぜその答えになるか」を表示する
   if (q.exam && q.explanation) {
@@ -1604,6 +1750,19 @@ function init() {
   filterInputs.forEach((id) => document.getElementById(id).addEventListener("change", updateFormatNote));
   ["filter-jp-regions", "filter-world-regions"].forEach((id) => document.getElementById(id).addEventListener("change", updateFormatNote));
   updateFormatNote();
+  // r4：解答形式
+  document.querySelectorAll('input[name="answer-mode"]').forEach((el) => el.addEventListener("change", updateAnswerModeNote));
+  document.querySelectorAll('input[name="quiz-format"]').forEach((el) => el.addEventListener("change", updateAnswerModeNote));
+  filterInputs.forEach((id) => document.getElementById(id).addEventListener("change", updateAnswerModeNote));
+  ["filter-jp-regions", "filter-world-regions"].forEach((id) => document.getElementById(id).addEventListener("change", updateAnswerModeNote));
+  updateAnswerModeNote();
+  document.getElementById("term-area").addEventListener("submit", handleTermSubmit);
+  const termInputEl = document.getElementById("term-input");
+  termInputEl.addEventListener("compositionstart", () => (termComposing = true));
+  termInputEl.addEventListener("compositionend", () => {
+    termComposing = false;
+    termCompositionEndAt = Date.now();
+  });
 
   document.querySelectorAll(".course-btn[data-course]").forEach((btn) => {
     btn.addEventListener("click", () => startQuiz(btn.dataset.course));

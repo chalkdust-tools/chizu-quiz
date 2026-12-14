@@ -119,6 +119,7 @@
 .exam-answer-table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
 .exam-answer-table th, .exam-answer-table td { border: 1px solid #6b7280; padding: 4px 8px; vertical-align: top; text-align: left; }
 .exam-answer-table th { background: #f3f4f6; white-space: nowrap; }
+.exam-answer-table td:nth-child(2) { min-width: 6em; word-break: keep-all; }
 .exam-sources { font-size: 0.8rem; color: #374151; line-height: 1.5; }
 .exam-short-note { font-size: 0.85rem; color: #374151; margin: 2px 0 8px; }
 
@@ -148,4 +149,45 @@
   .exam-table { font-size: 0.78rem; width: 100%; }
   .exam-table th, .exam-table td { padding: 3px 5px; }
   .exam-table tr:first-child th { word-break: keep-all; overflow-wrap: anywhere; }
+}
+
+/* --- 用語記述型（r4） --- */
+.sub-h2 { margin-top: 16px; }
+.term-area { display: flex; gap: 8px; margin: 4px 0 12px; }
+.term-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 1.2rem;
+  padding: 12px 14px;
+  border: 2px solid #9ca3af;
+  border-radius: 12px;
+  background: #fff;
+}
+.term-input:focus { outline: none; border-color: #2563eb; }
+.term-input.ok { border-color: #16a34a; background: #f0fdf4; }
+.term-input.ng { border-color: #dc2626; background: #fef2f2; }
+.term-submit {
+  font-size: 1.1rem;
+  font-weight: bold;
+  padding: 0 18px;
+  border: none;
+  border-radius: 12px;
+  background: #2563eb;
+  color: #fff;
+  cursor: pointer;
+}
+.term-submit:disabled { background: #9ca3af; cursor: default; }
+.exam-badge.term-badge { background: #fef3c7; color: #92400e; }
+.exam-card { white-space: pre-line; }
+/* プリントの用語記述の解答欄 */
+.term-answer-box { margin: 6px 0 0 1em; font-size: 1rem; }
+.term-answer-box .term-blank {
+  /* ひらがなで書くと長くなる用語（16文字前後）を、手書きでも書ける幅にする */
+  display: inline-block;
+  min-width: 18em;
+  max-width: calc(100% - 4em);
+  border-bottom: 1.5px solid #111827;
+  height: 2em;
+  vertical-align: bottom;
+  margin-left: 4px;
 }

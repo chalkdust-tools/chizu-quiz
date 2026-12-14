@@ -734,28 +734,118 @@ function getItemsByIds(kindKey, ids) {
 let lastSelection = null; // { kindKey, items, forceFullView, format, examCount } を覚えておいて「作り直す」で使う
 const OVERVIEW_SAMPLE_SIZE = 10; // 「日本全国／世界全体」で一度に書き込む数（全部だと多すぎるため）
 
-function generateFor(kindKey, items, forceFullView, format, examCount) {
+function generateFor(kindKey, items, forceFullView, format, examCount, answerMode) {
   if (items.length === 0) return;
   format = format || getPrintFormat();
   examCount = examCount || getExamCount();
-  // 入試型が1問も作れない範囲なら、勝手に別の範囲から作らず、案内だけ出す
-  let exam = null;
-  if (format !== "basic") {
-    const scope = examScopeForPrint(kindKey, items, forceFullView);
-    const n = format === "mix" ? Math.max(2, Math.round(examCount / 2)) : examCount;
-    // 記述問題は「選んだ問題数が6問以上」のときに入れる（混合型でも同じ基準。混合型は入試型の数が半分になるため）
-    exam = buildExamSet(scope, n, examCount >= EXAM_WRITE_MIN);
-    if (exam.questions.length === 0) {
-      showSelectMessage(kindKey, "選んだ範囲では、高校入試型の問題を作れません。地方・地域を増やすか、「基礎確認型」を選んでください。");
-      return;
-    }
-    exam.requested = n;
+  answerMode = answerMode || getPrintAnswerMode();
+  const scope = examScopeForPrint(kindKey, items, forceFullView);
+  // 基礎のプリント（白地図など）を先に組み立てる。用語記述の答えが、基礎の部分の文字（○×の文など）に
+  // 出ていないかを調べるため
+  const sheet = buildWorksheet(kindKey, items, forceFullView);
+  const plan = buildPrintPlan(scope, format, examCount, answerMode, sheet);
+  if (plan && plan.questions.length === 0) {
+    // 勝手に別の範囲から作らず、案内だけ出す
+    showSelectMessage(
+      kindKey,
+      format === "basic"
+        ? "選んだ範囲では、用語記述の問題を作れません。地方・地域を増やすか、解答形式を「選択問題のみ」にしてください。"
+        : "選んだ範囲では、高校入試型の問題を作れません。地方・地域を増やすか、「基礎確認型」を選んでください。"
+    );
+    return;
   }
   showSelectMessage(kindKey, "");
-  lastSelection = { kindKey, items, forceFullView: !!forceFullView, format, examCount };
-  const sheet = buildWorksheet(kindKey, items, forceFullView);
+  lastSelection = { kindKey, items, forceFullView: !!forceFullView, format, examCount, answerMode };
   renderWorksheet(sheet);
-  renderExamPart(sheet, format, exam);
+  renderExamPart(sheet, format, plan, answerMode);
+}
+
+function getPrintAnswerMode() {
+  const el = document.querySelector('input[name="print-answer"]:checked');
+  return el ? el.value : "mixed";
+}
+
+// 基礎の部分のうち、生徒に見える文字（ウォームアップの県・国名、特徴の選択肢、○×の文）
+function basicVisibleText(sheet, includeFeatTf) {
+  const parts = [sheet.items.map((it) => it.name).join(" ")];
+  if (includeFeatTf) {
+    parts.push(sheet.feature.labeled.map((o) => o.label).join(" "));
+    parts.push(sheet.allQuestions.map((q) => q.statement).join(" "));
+  }
+  return parts.join("\n");
+}
+
+const TERM_SHARE_PRINT = 0.3; // 選択＋用語記述では、およそ3割を用語記述にする
+const BASIC_TERM_COUNT = { mixed: 5, term: 10 }; // 基礎確認型のプリントに入れる用語記述の数
+
+// プリントに入れる問題の一覧を決める（null＝基礎のプリントだけ）
+function buildPrintPlan(scope, format, examCount, answerMode, sheet) {
+  if (format === "basic") {
+    if (answerMode === "choice") return null;
+    const n = BASIC_TERM_COUNT[answerMode];
+    const exposed = basicVisibleText(sheet, answerMode !== "term");
+    const terms = buildTermList(scope, "basic", n, exposed, []);
+    return { questions: terms, requested: n, writeNote: "", kind: "terms" };
+  }
+  const n = format === "mix" ? Math.max(2, Math.round(examCount / 2)) : examCount;
+  // 理由を説明する短文記述（I）は「選んだ問題数が6問以上」のときに入れる（解答形式に関係なく維持）
+  const wantWrite = examCount >= EXAM_WRITE_MIN;
+  // 採点する問題（選択・用語記述）の数のうち、およそ3割を用語記述にする（理由の記述は数に入れない）
+  const scoredN = n - (wantWrite ? 1 : 0);
+  const termN =
+    answerMode === "term" ? scoredN : answerMode === "mixed" ? Math.max(1, Math.floor(scoredN * TERM_SHARE_PRINT + 0.4)) : 0;
+  const choiceN = Math.max(0, scoredN - termN);
+  const exam = buildExamSet(scope, choiceN + (wantWrite ? 1 : 0), wantWrite);
+  const write = exam.questions.filter((q) => q.write);
+  // 理由の記述が作れなかったとき：「用語記述のみ」ではその枠に選択問題を入れない。
+  // それ以外では、これまでどおり選択問題で埋める（問題数を減らさない）
+  const choiceLimit = choiceN + (wantWrite && write.length === 0 && answerMode !== "term" ? 1 : 0);
+  const choice = exam.questions.filter((q) => !q.write).slice(0, choiceLimit);
+  // 混合型は基礎の部分も同じプリントに載るので、その文字も「見えている文字」に入れる
+  const exposed = [format === "mix" ? basicVisibleText(sheet, true) : "", ...exam.questions.map((q) => visibleTextOf(q))].join("\n");
+  const terms = termN ? buildTermList(scope, format === "mix" ? "mix" : "exam", termN, exposed, exam.questions) : [];
+  // 用語記述は選択問題のあいだに散らして入れ、理由を書く短文記述は最後に置く
+  const merged = [];
+  const total = choice.length + terms.length;
+  let ci = 0;
+  let ti = 0;
+  for (let i = 0; i < total; i++) {
+    const wantTerm = ti < terms.length && (ci >= choice.length || ((i + 1) * terms.length) / total > ti + 0.5);
+    merged.push(wantTerm ? terms[ti++] : choice[ci++]);
+  }
+  merged.push(...write);
+  return { questions: merged, requested: n, writeNote: exam.writeNote, kind: "exam" };
+}
+
+// 用語記述を n 問集める。
+//   ・同じ問題・同じ主役はくり返さない
+//   ・答えが、ほかの問題（選択肢・問題文・資料）や基礎の部分に出ているものは使わない（ヒントになるため）
+//   ・あとから入れる問題の文に、それまでの用語記述の答えが出ないようにする
+function buildTermList(scope, pool, n, exposedText, others) {
+  const possible = termPossiblePatterns(scope, pool);
+  const list = [];
+  const used = new Set();
+  const subjects = new Set();
+  others.forEach((q) => (q.subjects || []).forEach((x) => subjects.add(x)));
+  const counts = {};
+  let exposed = exposedText || "";
+  for (let i = 0; i < n && possible.length; i++) {
+    let q = null;
+    for (let t = 0; t < 8 && !q; t++) {
+      const cand = generateTermQuestion(scope, pool, possible, used, subjects, exposed, counts);
+      if (!cand || used.has(cand.key)) continue;
+      const mine = normalizeAnswer(visibleTextOf(cand));
+      if (list.some((p) => p.acceptKeys.some((k) => k.length >= 2 && mine.includes(k)))) continue;
+      q = cand;
+    }
+    if (!q) break;
+    used.add(q.key);
+    (q.subjects || []).forEach((x) => subjects.add(x));
+    counts[q.patternId] = (counts[q.patternId] || 0) + 1;
+    exposed += "\n" + visibleTextOf(q);
+    list.push(q);
+  }
+  return list;
 }
 
 // =========================================================
@@ -864,7 +954,38 @@ function examChoiceCols(q) {
   return "";
 }
 
-function renderExamPart(sheet, format, exam) {
+// 章の番号を、表示する章だけで1から振り直す（基礎・入試・用語記述の組み合わせが変わっても番号がずれない）
+function renumberSections(sheet, show) {
+  const order = [];
+  if (show.basic) {
+    order.push("map");
+    if (sheet.flagQuiz) order.push("flags");
+    if (show.featTf) order.push("features", "tf");
+  }
+  if (show.list) order.push("list");
+  order.push("reflect");
+  const num = {};
+  order.forEach((k, i) => (num[k] = SECTION_CIRCLED_NUMBERS[i]));
+  if (num.map) document.getElementById("sheet-map-heading").textContent = `${num.map} 白地図（10分）`;
+  if (num.flags) document.getElementById("sheet-flag-heading").textContent = `${num.flags} 国旗クイズ（5分）`;
+  if (num.features) document.getElementById("sheet-feature-heading").textContent = `${num.features} 特徴を選ぼう（5分）`;
+  if (num.tf) document.getElementById("sheet-tf-heading").textContent = `${num.tf} ○×問題（10分）`;
+  document.getElementById("sheet-reflect-heading").textContent = `${num.reflect} 振り返り`;
+  // 評価チェックシートの番号も合わせる（表示しない章の行は消す）
+  const fix = (id, key) => {
+    const el = document.getElementById(id);
+    if (!el || !el.textContent) return;
+    el.textContent = num[key] ? el.textContent.replace(/^[①②③④⑤⑥⑦⑧]/, num[key]) : "";
+  };
+  fix("sheet-map-criteria", "map");
+  fix("sheet-flag-criteria", "flags");
+  fix("sheet-feature-criteria", "features");
+  fix("sheet-tf-criteria", "tf");
+  document.getElementById("sheet-reflect-criteria").textContent = `${num.reflect}振り返り：何か書いていれば○`;
+  return num;
+}
+
+function renderExamPart(sheet, format, plan, answerMode) {
   const basicPart = document.getElementById("basic-part");
   const basicAns = document.getElementById("basic-answer-part");
   const examPart = document.getElementById("exam-part");
@@ -874,43 +995,39 @@ function renderExamPart(sheet, format, exam) {
   notice.textContent = "";
   examCriteria.textContent = "";
 
-  if (format === "basic" || !exam) {
-    basicPart.classList.remove("hidden");
-    basicAns.classList.remove("hidden");
-    examPart.classList.add("hidden");
-    examAns.classList.add("hidden");
-    return;
-  }
+  const showBasic = format !== "exam";
+  // 基礎確認型の「用語記述のみ」では、選択式の「特徴を選ぼう」「○×問題」をはずす
+  const showFeatTf = showBasic && !(format === "basic" && answerMode === "term");
+  basicPart.classList.toggle("hidden", !showBasic);
+  basicAns.classList.toggle("hidden", !showBasic);
+  document.getElementById("basic-features-block").classList.toggle("hidden", !showFeatTf);
+  document.getElementById("basic-tf-block").classList.toggle("hidden", !showFeatTf);
+  ["answer-features", "answer-questions"].forEach((id) => document.getElementById(id).classList.toggle("hidden", !showFeatTf));
 
-  const examOnly = format === "exam";
-  basicPart.classList.toggle("hidden", examOnly);
-  basicAns.classList.toggle("hidden", examOnly);
-  examPart.classList.remove("hidden");
-  examAns.classList.remove("hidden");
+  const hasList = !!(plan && plan.questions.length);
+  examPart.classList.toggle("hidden", !hasList);
+  examAns.classList.toggle("hidden", !hasList);
+  const num = renumberSections(sheet, { basic: showBasic, featTf: showFeatTf, list: hasList });
+  if (!hasList) return;
 
-  // 章番号：混合型は「…④○×　⑤入試型　⑥振り返り」、入試型だけは「①入試型　②振り返り」
-  const nums = computeSectionNumbers(!!sheet.flagQuiz);
-  const examNum = examOnly ? "①" : SECTION_CIRCLED_NUMBERS[Object.keys(nums).length - 1];
-  const reflectNum = examOnly ? "②" : SECTION_CIRCLED_NUMBERS[Object.keys(nums).length];
-  const qs = exam.questions;
-  const minutes = Math.max(5, Math.round(qs.length * 3.5));
-  document.getElementById("exam-heading").textContent = `${examNum} 入試チャレンジ（${minutes}分）`;
-  document.getElementById("exam-instruction").textContent =
-    "【やること】地図・表・グラフをよく見て、答えを（　）に書く。記述は、指定された語句を使って書こう。";
-  document.getElementById("sheet-reflect-heading").textContent = `${reflectNum} 振り返り`;
-  document.getElementById("sheet-reflect-criteria").textContent = `${reflectNum}振り返り：何か書いていれば○`;
+  const qs = plan.questions;
+  const isTermsOnly = plan.kind === "terms";
+  const listNum = num.list;
+  const minutes = Math.max(5, Math.round(qs.reduce((t, q) => t + (q.term ? 2 : q.write ? 5 : 3.5), 0)));
+  const listName = isTermsOnly ? "用語を書こう" : "入試チャレンジ";
+  document.getElementById("exam-heading").textContent = `${listNum} ${listName}（${minutes}分）`;
+  document.getElementById("exam-instruction").textContent = isTermsOnly
+    ? "【やること】地名や用語を、選択肢を見ずに書く。漢字がわからないときは、ひらがなで書いてもよい。"
+    : "【やること】地図・表・グラフをよく見て答える。選択問題は記号を、用語記述は語句を書く。記述は、指定された語句を使って書こう。";
 
-  if (examOnly) {
+  if (format === "exam") {
     const area = sheet.areaName;
     document.getElementById("sheet-title").textContent = `${area}　入試チャレンジプリント`;
     document.getElementById("answer-title").textContent = `${area}　入試チャレンジプリント（解答・解説）　なまえ（　　　　　　　　）`;
     document.getElementById("sheet-goal").textContent = "【目標】地図・表・グラフから必要な情報を読み取り、知識と組み合わせて答える";
-    ["sheet-map-criteria", "sheet-flag-criteria", "sheet-feature-criteria", "sheet-tf-criteria"].forEach(
-      (id) => (document.getElementById(id).textContent = "")
-    );
   }
 
-  // 問題
+  // 問題（選択・用語記述・短文記述が混ざっても、問番号は上から通しで振る）
   const box = document.getElementById("exam-questions");
   box.innerHTML = "";
   qs.forEach((q, i) => {
@@ -918,36 +1035,45 @@ function renderExamPart(sheet, format, exam) {
     wrap.className = "exam-sheet-q";
     const head = document.createElement("p");
     head.className = "q-head";
-    const num = document.createElement("span");
-    num.className = "q-num";
-    num.textContent = `問${i + 1}`;
-    head.appendChild(num);
+    const numEl = document.createElement("span");
+    numEl.className = "q-num";
+    numEl.textContent = `問${i + 1}`;
+    head.appendChild(numEl);
     head.appendChild(document.createTextNode(q.prompt));
     wrap.appendChild(head);
     const mat = document.createElement("div");
     renderExamMaterial(mat, q.material);
     wrap.appendChild(mat);
-    if (q.write) {
+    if (q.term) {
+      // 用語記述の解答欄：長い用語（約15文字）でも書ける幅にする
+      const ans = document.createElement("p");
+      ans.className = "term-answer-box";
+      ans.appendChild(document.createTextNode("答え"));
+      const blank = document.createElement("span");
+      blank.className = "term-blank";
+      ans.appendChild(blank);
+      wrap.appendChild(ans);
+    } else if (q.write) {
       if (q.answerBoxLabel) {
-        const box = document.createElement("p");
-        box.className = "exam-answer-box";
-        box.textContent = q.answerBoxLabel;
-        wrap.appendChild(box);
+        const b2 = document.createElement("p");
+        b2.className = "exam-answer-box";
+        b2.textContent = q.answerBoxLabel;
+        wrap.appendChild(b2);
       }
       const lines = document.createElement("div");
       lines.className = "exam-write-lines";
       wrap.appendChild(lines);
-    } else if (q.pattern !== "D") {
-      const ul = document.createElement("ul");
-      ul.className = "exam-sheet-choices " + examChoiceCols(q);
-      q.examChoices.forEach((c) => {
-        const li = document.createElement("li");
-        li.textContent = `${c.letter}　${c.text}`;
-        ul.appendChild(li);
-      });
-      wrap.appendChild(ul);
-    }
-    if (!q.write) {
+    } else {
+      if (q.pattern !== "D") {
+        const ul = document.createElement("ul");
+        ul.className = "exam-sheet-choices " + examChoiceCols(q);
+        q.examChoices.forEach((c) => {
+          const li = document.createElement("li");
+          li.textContent = `${c.letter}　${c.text}`;
+          ul.appendChild(li);
+        });
+        wrap.appendChild(ul);
+      }
       const ans = document.createElement("p");
       ans.className = "exam-answer-box";
       ans.textContent = "答え（　　　　）";
@@ -956,8 +1082,8 @@ function renderExamPart(sheet, format, exam) {
     box.appendChild(wrap);
   });
 
-  // 解答・解説
-  document.getElementById("exam-answer-heading").textContent = `■ ${examNum} 入試チャレンジの解答・解説`;
+  // 解答・解説（問題と同じ順・同じ番号）
+  document.getElementById("exam-answer-heading").textContent = `■ ${listNum} ${listName}の解答・解説`;
   const ansBox = document.getElementById("exam-answers");
   ansBox.innerHTML = "";
   const table = document.createElement("table");
@@ -971,9 +1097,15 @@ function renderExamPart(sheet, format, exam) {
   table.appendChild(hr);
   qs.forEach((q, i) => {
     const tr = document.createElement("tr");
-    const cells = q.write
-      ? [`問${i + 1}`, "（記述）", q.patternName, `${q.explanation}【模範解答】${q.model}【採点のポイント】${q.point}`]
-      : [`問${i + 1}`, q.answerLetter, q.patternName, q.explanation];
+    let cells;
+    if (q.term) {
+      const alt = q.altAnswers && q.altAnswers.length ? `【別解】${q.altAnswers.join("、")}。` : "";
+      cells = [`問${i + 1}`, q.answer, `用語記述（${q.sub}）`, `${alt}【解説】${q.explanation}（ひらがなで書いても正解）`];
+    } else if (q.write) {
+      cells = [`問${i + 1}`, "（記述）", q.patternName, `${q.explanation}【模範解答】${q.model}【採点のポイント】${q.point}`];
+    } else {
+      cells = [`問${i + 1}`, q.answerLetter, q.patternName, q.explanation];
+    }
     cells.forEach((v, j) => {
       const td = document.createElement(j === 0 ? "th" : "td");
       td.textContent = v;
@@ -989,18 +1121,22 @@ function renderExamPart(sheet, format, exam) {
     ? `資料の出典：${sources.map((x) => x.replace(/より作成.*$/, "")).filter((v, k, a) => a.indexOf(v) === k).join("／")}`
     : "";
 
-  const choiceCount = qs.filter((q) => !q.write).length;
-  const high = Math.max(1, Math.ceil(choiceCount * 0.7));
-  const mid = Math.max(1, Math.ceil(choiceCount * 0.4));
+  const choiceCount = qs.filter((q) => !q.write && !q.term).length;
+  const termCount = qs.filter((q) => q.term).length;
+  const scored = choiceCount + termCount;
+  const high = Math.max(1, Math.ceil(scored * 0.7));
+  const mid = Math.max(1, Math.ceil(scored * 0.4));
+  const breakdown = [choiceCount ? `選択${choiceCount}問` : "", termCount ? `用語記述${termCount}問` : ""].filter(Boolean).join("・");
   examCriteria.textContent =
-    `${examNum}入試チャレンジ：選択問題${choiceCount}問中${high}問以上正解で○、${mid}〜${high - 1}問で△、それ以下×` +
+    `${listNum}${listName}：${breakdown}の合計${scored}問中${high}問以上正解で○、${mid}〜${Math.max(mid, high - 1)}問で△、それ以下×` +
     (qs.some((q) => q.write) ? "（記述は採点のポイントで自己採点）" : "");
 
   const notes = [];
-  if (exam.requested && qs.length < exam.requested) {
-    notes.push(`※選んだ範囲で作れる入試型の問題は${qs.length}問でした（同じ問題をくり返さないため）。範囲を広げると増やせます。`);
+  const counted = isTermsOnly ? termCount : qs.length;
+  if (plan.requested && counted < plan.requested) {
+    notes.push(`※選んだ範囲で作れる問題は${counted}問でした（同じ問題や、ほかの問題のヒントになる問題をさけるため）。範囲を広げると増やせます。`);
   }
-  if (exam.writeNote) notes.push(`※${exam.writeNote}`);
+  if (plan.writeNote) notes.push(`※${plan.writeNote}`);
   notice.textContent = notes.join(" ");
 }
 
@@ -1148,7 +1284,7 @@ function init() {
   document.getElementById("btn-print-answers").addEventListener("click", () => printSheet("answers"));
   document.getElementById("btn-remake").addEventListener("click", () => {
     if (lastSelection)
-      generateFor(lastSelection.kindKey, lastSelection.items, lastSelection.forceFullView, lastSelection.format, lastSelection.examCount);
+      generateFor(lastSelection.kindKey, lastSelection.items, lastSelection.forceFullView, lastSelection.format, lastSelection.examCount, lastSelection.answerMode);
   });
   document.getElementById("btn-back-select").addEventListener("click", () => {
     document.getElementById("screen-sheet").classList.add("hidden");

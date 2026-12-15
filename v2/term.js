@@ -128,6 +128,7 @@ function termMaterialTexts(m) {
   if (m.note) out.push(m.note);
   if (m.rows) m.rows.forEach((r) => out.push(r.join(" ")));
   if (m.title) out.push(m.title);
+  if (typeof extMaterialTexts === "function") out.push(...extMaterialTexts(m));
   return out;
 }
 // その問題を解くときに目に入る文字（ほかの記述問題の答えのヒントになっていないかを調べる）
@@ -135,6 +136,7 @@ function visibleTextOf(q) {
   const parts = [q.prompt || ""];
   (q.examChoices || []).forEach((c) => parts.push(c.text));
   (q.choices || []).forEach((c) => parts.push(c.label || ""));
+  (q.parts || []).forEach((p) => p.choices.forEach((c) => parts.push(c.text)));
   if (q.flagPrompt) parts.push("");
   parts.push(...termMaterialTexts(q.material));
   if (q.mapHighlight && !q.term) {

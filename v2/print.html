@@ -17,7 +17,7 @@
     <h1>自習プリント作成</h1>
     <p class="lead">出題範囲・出題形式・分量を選ぶと、その場で学習プリントができます。</p>
     <p class="lead"><a href="index.html">← クイズアプリに戻る</a></p>
-    <p class="credit no-print"><span class="app-version">Ver.2.1</span></p>
+    <p class="credit no-print"><span class="app-version">Ver.2.2</span></p>
 
     <div class="box">
       <h2>出題形式と分量</h2>
@@ -40,7 +40,7 @@
           <option value="15">15問（約50分）</option>
         </select>
       </label>
-      <p class="hint">※6問以上を選ぶと、最後に記述問題が1問入ります（混合型も同じ。入試型の問題数は選んだ数の半分になります）。「基礎確認型」では問題数の選択は使いません。下で選んだ地方・地域（または都道府県・国）の範囲から出題します。</p>
+      <p class="hint">※6問以上を選ぶと、最後に記述問題が1問入ります（「選択問題のみ」では入りません。混合型も同じ。入試型の問題数は選んだ数の半分になります）。「基礎確認型」では問題数の選択は使いません。下で選んだ地方・地域（または都道府県・国）の範囲から出題します。</p>
     </div>
 
     <div class="tabs">
@@ -186,7 +186,9 @@
 <script src="data/world-map.js"></script>
 <script src="data/exam-data.js"></script>
 <script src="data/term-data.js"></script>
+<script src="data/exam-scenario-data.js"></script>
 <script src="exam.js"></script>
+<script src="exam-ext.js"></script>
 <script src="term.js"></script>
 <script src="print.js"></script>
 </body>

@@ -1026,10 +1026,20 @@ function generateFreshExam() {
     .filter((h) => h.exam)
     .slice(-5)
     .forEach((h) => (h.facts || []).forEach((x) => recentFacts.add(x)));
-  const q = generateExamQuestion(state.examScope, used, counts, state.examPossible, avoid, (c) =>
+  let q = generateExamQuestion(state.examScope, used, counts, state.examPossible, avoid, (c) =>
     !(c.facts || []).some((t) => recentFacts.has(t))
   );
   if (!q) return null;
+  // 試作：前後の変化は、「選択問題のみ」以外ではおよそ半分を記述（自己採点）で出す
+  if (q.changeId && state.answerMode !== "choice" && Math.random() < 0.5) {
+    const w = genChangeWrite(state.examScope);
+    if (w) {
+      w.category = q.category;
+      w.answerText = w.model;
+      w.facts = [];
+      q = w;
+    }
+  }
   q.genName = "exam:" + q.patternId;
   q.level = "exam";
   q.factKind = "exam";
@@ -1453,6 +1463,13 @@ function displayQuestion(q) {
     choicesBox.innerHTML = "";
     choicesBox.classList.add("hidden");
     state.currentPairs = null;
+  } else if (q.twoPart || q.selfCheck) {
+    // 試作：2つに分けて答える問題／自己採点の記述（exam-ext.js）
+    choicesBox.classList.remove("hidden", "letters");
+    choicesBox.classList.add("exam-choices");
+    state.currentPairs = null;
+    if (q.twoPart) renderTwoPart(choicesBox, q);
+    else renderSelfCheck(choicesBox, q);
   } else {
     choicesBox.classList.remove("hidden");
     choicesBox.classList.toggle("exam-choices", !!q.exam);
@@ -1478,6 +1495,128 @@ function renderChoices(container, q) {
     btn.addEventListener("click", () => handleChoiceClick(pairs, btn, choice));
   });
   state.currentPairs = pairs;
+}
+
+// ---------- 試作：2つに分けて答える問題（地図と表の照合／前後の変化） ----------
+// (1)(2)をそれぞれ選んでから「答える」。両方合っていれば正解
+function renderTwoPart(container, q) {
+  container.innerHTML = "";
+  const picked = q.parts.map(() => null);
+  const groups = [];
+  q.parts.forEach((p, pi) => {
+    const row = document.createElement("div");
+    row.className = "twopart-row";
+    const lab = document.createElement("div");
+    lab.className = "twopart-label";
+    lab.textContent = `(${pi + 1}) ${p.label}`;
+    row.appendChild(lab);
+    const btns = document.createElement("div");
+    btns.className = "twopart-btns" + (p.letterOnly ? " letters" : "");
+    const pairs = [];
+    p.choices.forEach((c) => {
+      const b = document.createElement("button");
+      b.className = "choice-btn";
+      b.type = "button";
+      b.textContent = p.letterOnly ? c.letter : `${c.letter}　${c.text}`;
+      b.addEventListener("click", () => {
+        if (state.answered) return;
+        picked[pi] = c;
+        pairs.forEach((x) => x.btn.classList.toggle("selected", x.choice === c));
+        submit.disabled = picked.some((x) => !x);
+      });
+      pairs.push({ btn: b, choice: c });
+      btns.appendChild(b);
+    });
+    groups.push(pairs);
+    row.appendChild(btns);
+    container.appendChild(row);
+  });
+  const submit = document.createElement("button");
+  submit.className = "course-btn twopart-submit";
+  submit.type = "button";
+  submit.textContent = "答える";
+  submit.disabled = true;
+  submit.addEventListener("click", () => {
+    if (state.answered || picked.some((x) => !x)) return;
+    state.answered = true;
+    groups.forEach((pairs, pi) => {
+      pairs.forEach((x) => {
+        x.btn.disabled = true;
+        if (x.choice === picked[pi]) x.btn.classList.add(x.choice.correct ? "correct" : "wrong");
+        else if (x.choice.correct && !picked[pi].correct) x.btn.classList.add("reveal-correct");
+      });
+    });
+    submit.disabled = true;
+    q.userParts = picked.map((x) => x.letter);
+    finishAnswer(picked.every((x) => x.correct), false);
+  });
+  container.appendChild(submit);
+  state.currentParts = groups;
+  state.currentSubmit = submit;
+}
+
+// ---------- 試作：自己採点の記述（前後の変化の説明） ----------
+// 書いたあとに解答例と採点のポイント2つを出し、自分でチェックする（表記の完全一致では採点しない）
+function renderSelfCheck(container, q) {
+  container.innerHTML = "";
+  const area = document.createElement("div");
+  area.className = "selfcheck-area";
+  const ta = document.createElement("textarea");
+  ta.placeholder = "ここに書こう（2つのことを1〜2文で）";
+  area.appendChild(ta);
+  const btn = document.createElement("button");
+  btn.className = "course-btn selfcheck-submit";
+  btn.type = "button";
+  btn.textContent = "書けたので解答例を見る";
+  area.appendChild(btn);
+  const model = document.createElement("div");
+  model.className = "selfcheck-model hidden";
+  area.appendChild(model);
+  container.appendChild(area);
+  const show = (dontKnow) => {
+    ta.disabled = true;
+    btn.disabled = true;
+    model.classList.remove("hidden");
+    model.innerHTML = "";
+    const m = document.createElement("div");
+    m.textContent = `【解答例】${q.model}`;
+    model.appendChild(m);
+    if (dontKnow) return;
+    const head = document.createElement("div");
+    head.textContent = "【採点のポイント】書けたものにチェック（言い回しはちがってよい）";
+    model.appendChild(head);
+    const boxes = q.points.map((pt, i) => {
+      const lab = document.createElement("label");
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      lab.appendChild(cb);
+      lab.appendChild(document.createTextNode(` ${"①②"[i]} ${pt}`));
+      model.appendChild(lab);
+      return cb;
+    });
+    const done = document.createElement("button");
+    done.className = "course-btn";
+    done.type = "button";
+    done.textContent = "採点する";
+    done.addEventListener("click", () => {
+      if (state.answered) return;
+      state.answered = true;
+      boxes.forEach((b) => (b.disabled = true));
+      done.disabled = true;
+      q.userAnswer = ta.value.trim();
+      q.selfScore = boxes.filter((b) => b.checked).length;
+      finishAnswer(q.selfScore === q.points.length, false);
+    });
+    model.appendChild(done);
+  };
+  btn.addEventListener("click", () => {
+    if (!ta.value.trim()) {
+      ta.focus();
+      return;
+    }
+    show(false);
+  });
+  state.currentSelfCheck = show;
 }
 
 function handleChoiceClick(pairs, btn, choice) {
@@ -1546,6 +1685,16 @@ function handleDontKnow() {
   if (q.mapClickable && state.currentMapSvg) {
     const target = state.currentMapSvg.querySelector('[id="' + q.targetId + '"]');
     if (target) target.classList.add("reveal-correct");
+  } else if (q.twoPart && state.currentParts) {
+    state.currentParts.forEach((pairs) =>
+      pairs.forEach((x) => {
+        x.btn.disabled = true;
+        if (x.choice.correct) x.btn.classList.add("reveal-correct");
+      })
+    );
+    if (state.currentSubmit) state.currentSubmit.disabled = true;
+  } else if (q.selfCheck && state.currentSelfCheck) {
+    state.currentSelfCheck(true);
   } else if (state.currentPairs) {
     state.currentPairs.forEach((p) => {
       p.btn.disabled = true;
@@ -1618,6 +1767,18 @@ function finishAnswer(correct, isDontKnow) {
       alt.textContent = `「${q.altAnswers.join("」「")}」と書いても正解です。`;
       fb.appendChild(alt);
     }
+  }
+  if (q.selfCheck && !isDontKnow) {
+    const sc = document.createElement("div");
+    sc.className = "feedback-fact";
+    sc.textContent = `自己採点：ポイント${q.selfScore || 0}つ／${q.points.length}つ（2つとも書けていれば正解として数えます）`;
+    fb.appendChild(sc);
+  }
+  if (q.selfCheck) {
+    const pt = document.createElement("div");
+    pt.className = "feedback-fact";
+    pt.textContent = `【採点のポイント】${q.point}`;
+    fb.appendChild(pt);
   }
   // 入試型は、正解・不正解どちらでも「なぜその答えになるか」を表示する
   if (q.exam && q.explanation) {

@@ -962,6 +962,7 @@ function factTagsIn(q) {
   }
   const texts = [q.prompt || ""];
   (q.examChoices || []).forEach((c) => texts.push(c.text));
+  (q.parts || []).forEach((p) => p.choices.forEach((c) => texts.push(c.text)));
   if (q.material) {
     if (q.material.cards) q.material.cards.forEach((c) => texts.push(c.text));
     if (q.material.note) texts.push(q.material.note);
@@ -1003,12 +1004,12 @@ function generateExamQuestion(scope, usedKeys, patternCounts, possible, avoidSub
     if (usedKeys && usedKeys.has(q.key) && attempt < 60) continue;
     if (avoidSubjects && q.subjects) {
       const hit = q.subjects.filter((x) => avoidSubjects.has(x));
-      if (hit.some((x) => x.startsWith("clim:"))) continue;
+      if (hit.some((x) => x.startsWith("clim:") || x.startsWith("change:"))) continue; // 試作：同じ架空の町の題材も必ず避ける
       if (hit.length && attempt < 50) continue;
     }
     q.facts = factTagsIn(q);
+    q.patternId = pat.id; // 試作：作り直しの判定（〈型・題材・資料〉）で使うため、先に入れる
     if (accept && attempt < 55 && !accept(q)) continue;
-    q.patternId = pat.id;
     q.category = pat.anyOf.find((c) => scope.categories.includes(c)) || pat.anyOf[0];
     return q;
   }
@@ -1039,6 +1040,8 @@ function renderExamMaterial(container, material) {
   if (material.type === "cards") box.appendChild(buildCards(material));
   if (material.type === "climate") box.appendChild(buildClimateChart(material));
   if (material.type === "bars") box.appendChild(buildBarChart(material));
+  // 試作：地図と統計表の照合・前後の変化（exam-ext.js）
+  if (typeof renderExtraMaterial === "function") renderExtraMaterial(box, material);
   if (material.type === "map") {
     const svg = buildLabeledMap(material);
     if (svg) box.appendChild(svg);

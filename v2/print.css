@@ -371,3 +371,45 @@
   .custom-grid { grid-template-columns: repeat(2, 1fr); }
   .sheet-map-list { columns: 1; }
 }
+
+/* =========================================================
+   Ver.2.2 印刷の調整（2026-12-17）
+   1. 「★まず知っていること」は印刷しない（画面には出す）
+   2. A4縦・標準倍率で、1つの問題の資料・設問・選択肢・解答欄をなるべく同じページに置く。
+      入らないときは問題ごと次のページへ送る。1問が1ページを超えるときは、
+      資料（地図・表・グラフ・前後の図）の途中では切らず、資料と資料の間などで分ける。
+   ========================================================= */
+@media print {
+  /* 1. 導入ブロック：見出し・質問・選択欄をまとめて消す（display:none なので空白も残らない） */
+  .sheet-warmup-title,
+  .sheet-warmup-hint,
+  .sheet-warmup-q,
+  .sheet-warmup-choices,
+  #sheet-warmup-names { display: none !important; }
+
+  /* 2-1. 見出し・指示文・「＜やさしい問題＞」は、すぐ下の内容と同じページに置く */
+  .sheet-section-title, .sheet-instruction, .level-heading, .exam-caption, .exam-part-label, .q-head {
+    break-after: avoid; page-break-after: avoid;
+  }
+
+  /* 2-2. 基礎：白地図と番号の解答欄、特徴の選択肢と解答欄、振り返りを、それぞれ1かたまりにする */
+  .sheet-map { break-after: avoid; page-break-after: avoid; }
+  .sheet-map-list { break-before: avoid; page-break-before: avoid; break-inside: avoid; page-break-inside: avoid; }
+  #basic-features-block, #sheet-flag-section { break-inside: avoid; page-break-inside: avoid; }
+  .sheet-reflect { break-inside: avoid; page-break-inside: avoid; }
+
+  /* 2-3. 入試型：1問まるごと（exam.css の .exam-sheet-q）に加えて、
+     1ページに入らない大きな問題のときも、資料の途中では切らない */
+  .exam-sheet-q .exam-material > *,
+  .exam-maptable, .exam-maptable-map, .exam-maptable-table,
+  .exam-pair, .exam-pair-item, .exam-cards, .exam-card,
+  .exam-table, .exam-chart, .exam-sheet-q svg,
+  .exam-sheet-choices, .exam-answer-box, .exam-write-lines {
+    break-inside: avoid; page-break-inside: avoid;
+  }
+  /* 選択肢と解答欄は離さない */
+  .exam-sheet-choices { break-after: avoid; page-break-after: avoid; }
+  .exam-answer-box { break-before: avoid; page-break-before: avoid; }
+  /* 資料の出典は、資料のすぐ下に残す */
+  .exam-source { break-before: avoid; page-break-before: avoid; break-inside: avoid; page-break-inside: avoid; }
+}
